@@ -64,11 +64,16 @@ def scan_single_port(target_ip: str, port: int, timeout: float) -> Optional[Tupl
             s.settimeout(timeout)
             result = s.connect_ex((target_ip, port))
             if result == 0:
-                # Connected successfully; send lightweight generic probe for banner grabbing
+                # Listen first: services such as FTP, SSH and SMTP greet on connect, and
+                # sending to one that has already hung up can discard its greeting.
                 try:
                     s.settimeout(min(timeout, 1.0))
-                    s.sendall(b"\r\n")
-                    raw_data = s.recv(1024)
+                    try:
+                        raw_data = s.recv(1024)
+                    except socket.timeout:
+                        # Nothing yet, so prompt the service with a generic probe
+                        s.sendall(b"\r\n")
+                        raw_data = s.recv(1024)
                     if raw_data:
                         banner = sanitize_banner(raw_data.decode("utf-8", errors="ignore"))
                 except (socket.timeout, OSError):
